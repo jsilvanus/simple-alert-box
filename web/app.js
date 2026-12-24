@@ -1,0 +1,227 @@
+// The alert list. Read only: it listens to the alert source and confirms each alert it has shown.
+// Hiding, filtering and clearing are local to this window. Nothing else is sent back.
+import {
+  addAlert,
+  connectionState,
+  isFaded,
+  parseSse,
+  readAlert,
+  reconnectDelay,
+  receiptUrl,
+  sourcesOf,
+  streamUrl,
+  visibleAlerts
+} from "./alerts-core.js";
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  config: null,          // { baseUrl, token? } from the host, or ?source= for a browser preview
+  list: [],              // alerts in arrival order, folded by key
+  lastId: 0,             // newest alert id seen (for Last-Event-ID and to skip replays)
+  hidden: new Set(),
+  showHidden: false,
+  severities: [],        // empty = all
+  types: [],             // empty = all
+  connected: false,
+  lastDataAt: null,
+  attempt: 0,
+  lostSince: null
+};
+
+function authHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (state.config?.token) headers.authorization = `Bearer ${state.config.token}`;
+  return headers;
+}
+
+function formatTime(ms) {
+  return new Date(ms).toLocaleTimeString("fi-FI", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function render() {
+  const status = $("status");
+  let stateName = "lost";
+  let label = "No source set";
+  if (state.config) {
+    stateName = connectionState({ connected: state.connected, lastDataAt: state.lastDataAt });
+    if (stateName === "ok") label = "Connected";
+    if (stateName === "connecting") label = "Connecting…";
+    if (stateName === "lost") {
+      const since = state.lostSince ? ` since ${formatTime(state.lostSince)}` : "";
+      label = `No connection to the source${since}. Retrying.`;
+    }
+  }
+  status.dataset.state = stateName;
+  status.textContent = label;
+
+  const rows = visibleAlerts(state.list, {
+    types: state.types,
+    severities: state.severities,
+    hidden: state.showHidden ? new Set() : state.hidden
+  });
+  const list = $("list");
+  list.replaceChildren(...rows.map(renderRow));
+  $("empty").hidden = rows.length > 0;
+  renderTypes();
+}
+
+function renderRow(row) {
+  const item = document.createElement("li");
+  item.className = "row" + (isFaded(row) ? " faded" : "");
+  item.dataset.severity = row.severity;
+  item.dataset.id = String(row.id);
+
+  const body = document.createElement("div");
+  const title = document.createElement("div");
+  title.className = "title";
+  title.textContent = row.title || row.key;
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const repeats = row.repeats > 1 ? ` · ${row.repeats} times, first ${formatTime(row.firstAt)}` : "";
+  meta.textContent = `${formatTime(row.at)} · ${row.severity} · ${row.source}${repeats}`;
+  body.append(title, meta);
+  if (row.text) {
+    const text = document.createElement("div");
+    text.className = "text";
+    text.textContent = row.text;
+    body.append(text);
+  }
+
+  const hide = document.createElement("button");
+  hide.type = "button";
+  hide.className = "hide";
+  hide.textContent = state.hidden.has(row.id) ? "Hidden" : "Hide";
+  hide.disabled = state.hidden.has(row.id);
+  hide.setAttribute("aria-label", `Hide alert: ${row.title || row.key}`);
+  hide.addEventListener("click", () => {
+    state.hidden.add(row.id);
+    render();
+  });
+
+  item.append(body, hide);
+  return item;
+}
+
+function renderTypes() {
+  const box = $("types");
+  const sources = sourcesOf(state.list);
+  if (sources.length === 0) {
+    box.replaceChildren(Object.assign(document.createElement("span"), { className: "muted", textContent: "No alerts yet" }));
+    return;
+  }
+  box.replaceChildren(
+    ...sources.map((source) => {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = source;
+      input.checked = state.types.length === 0 || state.types.includes(source);
+      input.addEventListener("change", () => {
+        const all = sourcesOf(state.list);
+        const chosen = [...box.querySelectorAll("input:checked")].map((b) => b.value);
+        state.types = chosen.length === all.length ? [] : chosen;
+        render();
+      });
+      label.append(input, document.createTextNode(` ${source}`));
+      return label;
+    })
+  );
+}
+
+async function confirmReceipt(id) {
+  try {
+    await fetch(receiptUrl(state.config.baseUrl, id), { method: "POST", headers: authHeaders(), keepalive: true });
+  } catch {
+    // A missed receipt only means the source does not count this alert as shown. Nothing else is retried.
+  }
+}
+
+function handleEvent(event) {
+  if (event.type !== "alert" || !event.data) return;
+  let alert;
+  try {
+    alert = readAlert(JSON.parse(event.data));
+  } catch {
+    return;
+  }
+  if (!alert || alert.id <= state.lastId) return;
+  state.lastId = alert.id;
+  state.list = addAlert(state.list, alert);
+  render();
+  void confirmReceipt(alert.id);
+}
+
+async function connectOnce() {
+  const headers = authHeaders(state.lastId ? { "last-event-id": String(state.lastId) } : {});
+  const response = await fetch(streamUrl(state.config.baseUrl), { headers, cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  state.connected = true;
+  state.attempt = 0;
+  state.lostSince = null;
+  state.lastDataAt = Date.now();
+  render();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    state.lastDataAt = Date.now();
+    const parsed = parseSse(buffer, decoder.decode(value, { stream: true }));
+    buffer = parsed.rest;
+    for (const event of parsed.events) handleEvent(event);
+  }
+  throw new Error("stream closed");
+}
+
+async function connectLoop() {
+  for (;;) {
+    try {
+      await connectOnce();
+    } catch {
+      state.connected = false;
+      state.attempt += 1;
+      state.lostSince ??= Date.now();
+      render();
+      await new Promise((resolve) => setTimeout(resolve, reconnectDelay(state.attempt)));
+    }
+  }
+}
+
+async function loadConfig() {
+  if (window.ALERT_BOX_CONFIG) return window.ALERT_BOX_CONFIG;
+  const source = new URLSearchParams(location.search).get("source");
+  return source ? { baseUrl: source } : null;
+}
+
+function wireControls() {
+  $("toggle-filters").addEventListener("click", (event) => {
+    const panel = $("filters");
+    panel.hidden = !panel.hidden;
+    event.currentTarget.setAttribute("aria-expanded", String(!panel.hidden));
+  });
+  for (const box of document.querySelectorAll('input[name="severity"]')) {
+    box.checked = true;
+    box.addEventListener("change", () => {
+      const chosen = [...document.querySelectorAll('input[name="severity"]:checked')].map((b) => b.value);
+      state.severities = chosen.length === 3 ? [] : chosen;
+      render();
+    });
+  }
+  $("show-hidden").addEventListener("click", (event) => {
+    state.showHidden = !state.showHidden;
+    event.currentTarget.textContent = state.showHidden ? "Hide the hidden" : "Show hidden alerts";
+    render();
+  });
+}
+
+async function main() {
+  wireControls();
+  state.config = await loadConfig();
+  render();
+  // Keeps the "lost" state current while the stream is quiet.
+  setInterval(render, 5_000);
+  if (state.config?.baseUrl) void connectLoop();
+}
+
+void main();

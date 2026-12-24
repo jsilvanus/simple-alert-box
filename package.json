@@ -1,0 +1,15 @@
+{
+  "name": "simple-alert-box",
+  "version": "0.1.0",
+  "description": "Read-only alert list for a Windows PC's main screen. Listens to an alert source and confirms receipts.",
+  "private": true,
+  "type": "module",
+  "license": "EUPL-1.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "serve": "node web/serve.mjs"
+  }
+}
