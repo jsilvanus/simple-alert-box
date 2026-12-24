@@ -1,17 +1,20 @@
 // simple-alert-box for Windows: shows the alert list on top of other windows, on the primary screen only.
 //
-//   SimpleAlertBox.exe                 run the box (single instance)
-//   SimpleAlertBox.exe --set-source <base-url>   store the alert source address (no token)
-//   SimpleAlertBox.exe --set-token              read the read-only token from standard input, store it protected
-//   SimpleAlertBox.exe --autostart on|off       start the box at login (current user only)
+//   SimpleAlertBox.exe                                 run the box (single instance)
+//   SimpleAlertBox.exe --set-source <base-url>         store the alert source address (no token)
+//   SimpleAlertBox.exe --set-connect-address <ip>      connect to this IP; the name, TLS and certificate check stay the same
+//   SimpleAlertBox.exe --clear-connect-address         connect by name again
+//   SimpleAlertBox.exe --set-token                     read the screen token from standard input, store it protected
+//   SimpleAlertBox.exe --autostart on|off              start the box at login (current user only)
 //
-// Files live in %APPDATA%\SimpleAlertBox. The token is protected with Windows (DPAPI, current user) and is never
-// written to the repository or to the release. Nothing is sent to the source except receipts, made by the page.
+// Files live in %APPDATA%\SimpleAlertBox. The token is protected with Windows (DPAPI, current user). The program makes
+// the connection itself; the web page never gets the token and only receives events.
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Web.WebView2.Core;
+using SimpleAlertBox.Core;
 using Microsoft.Win32;
 
 namespace SimpleAlertBox;
@@ -25,7 +28,7 @@ internal static class Program
     private static readonly string SettingsPath = Path.Combine(AppDir, "settings.json");
     private static readonly string TokenPath = Path.Combine(AppDir, "token.bin");
 
-    // The app is a GUI program, so a command started from a shell gets no console. Attach to the parent's
+    // The program is a GUI program, so a command started from a shell gets no console. Attach to the parent's
     // console so the commands can print and read standard input.
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool AttachConsole(int processId);
@@ -58,19 +61,31 @@ internal static class Program
         switch (args[0])
         {
             case "--set-source" when args.Length == 2:
-                var settings = LoadSettings();
-                var uri = new Uri(args[1], UriKind.Absolute);
-                if (uri.Scheme != "https" && uri.Scheme != "http")
+                if (!Uri.TryCreate(args[1], UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
                 {
-                    Console.Error.WriteLine("The source address must be http or https.");
+                    Console.Error.WriteLine("The source address must be an http or https address.");
                     return 2;
                 }
-                settings = settings with { BaseUrl = args[1].TrimEnd('/') };
-                File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings));
+                SaveSettings(LoadSettings() with { BaseUrl = args[1].TrimEnd('/') });
                 Console.WriteLine("Source saved.");
                 return 0;
 
-            case "--set-token":
+            case "--set-connect-address" when args.Length == 2:
+                if (!IPAddress.TryParse(args[1], out _))
+                {
+                    Console.Error.WriteLine("The connect address must be an IP address, for example 192.0.2.10.");
+                    return 2;
+                }
+                SaveSettings(LoadSettings() with { ConnectAddress = args[1] });
+                Console.WriteLine("Connect address saved. The name, TLS and the certificate check are unchanged.");
+                return 0;
+
+            case "--clear-connect-address" when args.Length == 1:
+                SaveSettings(LoadSettings() with { ConnectAddress = null });
+                Console.WriteLine("Connect address cleared.");
+                return 0;
+
+            case "--set-token" when args.Length == 1:
                 // Read from standard input so the token does not end up in the command line or shell history.
                 var token = Console.In.ReadLine()?.Trim() ?? "";
                 if (token.Length == 0)
@@ -100,25 +115,27 @@ internal static class Program
                 return 0;
 
             default:
-                Console.Error.WriteLine("Usage: SimpleAlertBox.exe [--set-source <base-url> | --set-token | --autostart on|off]");
+                Console.Error.WriteLine("Usage: SimpleAlertBox.exe [--set-source <url> | --set-connect-address <ip> | --clear-connect-address | --set-token | --autostart on|off]");
                 return 2;
         }
     }
 
-    private static Settings LoadSettings()
+    private static void SaveSettings(Settings settings) => File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings));
+
+    internal static Settings LoadSettings()
     {
-        if (!File.Exists(SettingsPath)) return new Settings(null);
+        if (!File.Exists(SettingsPath)) return new Settings(null, null);
         try
         {
-            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath)) ?? new Settings(null);
+            return JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath)) ?? new Settings(null, null);
         }
         catch (JsonException)
         {
-            return new Settings(null);
+            return new Settings(null, null);
         }
     }
 
-    private static string? LoadToken()
+    internal static string? LoadToken()
     {
         if (!File.Exists(TokenPath)) return null;
         try
@@ -128,76 +145,10 @@ internal static class Program
         }
         catch (CryptographicException)
         {
-            // Stored by another Windows user or damaged: the box shows "No source set" until the token is set again.
+            // Stored by another Windows user or damaged: the box says so and asks for the token to be set again.
             return null;
         }
     }
 
-    internal sealed record Settings(string? BaseUrl);
-}
-
-internal sealed class AlertBoxForm : Form
-{
-    private const int WsExNoActivate = 0x08000000;
-    private const int WsExToolWindow = 0x00000080;
-    private const int WsExTopmost = 0x00000008;
-    private readonly Program.Settings settings;
-    private readonly string? token;
-    private readonly Microsoft.Web.WebView2.WinForms.WebView2 web = new() { Dock = DockStyle.Fill };
-
-    public AlertBoxForm(Program.Settings settings, string? token)
-    {
-        this.settings = settings;
-        this.token = token;
-        Text = "Alert box";
-        FormBorderStyle = FormBorderStyle.SizableToolWindow;
-        ShowInTaskbar = false;
-        TopMost = true;
-        StartPosition = FormStartPosition.Manual;
-        BackColor = Color.FromArgb(22, 22, 22);
-        Size = new Size(420, 640);
-        Controls.Add(web);
-        Load += async (_, _) => await StartAsync();
-        Shown += (_, _) => PlaceOnPrimaryScreen();
-    }
-
-    // The window never takes keyboard focus from the operator's work, and it is not in the taskbar.
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            var cp = base.CreateParams;
-            cp.ExStyle |= WsExNoActivate | WsExToolWindow | WsExTopmost;
-            return cp;
-        }
-    }
-
-    private void PlaceOnPrimaryScreen()
-    {
-        // Only the primary screen: a second display may be seen by the congregation.
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        Location = new Point(area.Right - Width - 12, area.Top + 12);
-    }
-
-    private async Task StartAsync()
-    {
-        var webDir = Path.Combine(AppContext.BaseDirectory, "web");
-        await web.EnsureCoreWebView2Async();
-        web.CoreWebView2.SetVirtualHostNameToFolderMapping("alertbox.local", webDir, CoreWebView2HostResourceAccessKind.Deny);
-        web.CoreWebView2.Settings.AreDevToolsEnabled = false;
-        web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-        web.CoreWebView2.Settings.IsStatusBarEnabled = false;
-
-        // The page gets its source and token before any of its own script runs.
-        var config = new { baseUrl = settings.BaseUrl, token };
-        var configScript = "window.ALERT_BOX_CONFIG = " + JsonSerializer.Serialize(config) + ";";
-        if (string.IsNullOrWhiteSpace(settings.BaseUrl))
-        {
-            configScript = "window.ALERT_BOX_CONFIG = null;";
-        }
-        await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(configScript);
-        web.CoreWebView2.Navigate("https://alertbox.local/index.html");
-    }
+    internal sealed record Settings(string? BaseUrl, string? ConnectAddress);
 }

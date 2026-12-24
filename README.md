@@ -30,6 +30,7 @@ Nothing is built into the program. Both come from the PC:
 
 ```
 SimpleAlertBox.exe --set-source https://<source address>
+SimpleAlertBox.exe --set-connect-address <ip>      # optional: connect to this IP, keep the name for TLS
 echo <read token> | SimpleAlertBox.exe --set-token
 SimpleAlertBox.exe --autostart on
 ```
@@ -38,6 +39,18 @@ SimpleAlertBox.exe --autostart on
 - The token is the box's own **screen token** (pinotify's `PINOTIFY_SCREEN_TOKEN`). It is accepted only by the list, stream and receipt routes of the screen channel, so a leaked copy cannot send alerts or change anything else.
 - The token is stored with Windows protection (DPAPI, the current Windows user) in `%APPDATA%\SimpleAlertBox\token.bin`. It is never in the repository, the release or the command line history if you use the pipe above.
 - `--autostart on` starts the box when that user signs in. `off` removes it.
+- `--set-connect-address <ip>` connects to that IP address while the name in the source address is still used for the certificate check. Use it when the PC cannot resolve the source's name. `--clear-connect-address` removes it.
+- The program makes the connection itself (stream, reconnects, receipts). The page never sees the token; it only gets events and status from the program. If the link is down, the box says why: name not found, no answer, certificate problem, token refused (401/403), or other.
+
+### Updating an existing install
+
+Stop the box, unpack the new zip over the program folder, start it again. Settings and the token are in `%APPDATA%\SimpleAlertBox` and are kept.
+
+```powershell
+Get-Process SimpleAlertBox -ErrorAction SilentlyContinue | Stop-Process
+Expand-Archive .\SimpleAlertBox-win-x64-<build>.zip -DestinationPath "$env:LOCALAPPDATA\SimpleAlertBox" -Force
+& "$env:LOCALAPPDATA\SimpleAlertBox\SimpleAlertBox.exe"
+```
 
 Run the box with `SimpleAlertBox.exe`. Only one copy runs at a time.
 
@@ -49,6 +62,7 @@ The box shows what the source sends. When the source is down, the box says so; i
 
 ```
 npm test                                             # the logic, on any machine with Node 22
+dotnet test windows/SimpleAlertBox.Tests             # the connection code against a simulated source (.NET 8, any OS)
 dotnet publish windows/SimpleAlertBox.csproj -c Release -r win-x64 -o out
 ```
 

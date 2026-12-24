@@ -17,7 +17,10 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  config: null,          // { baseUrl, token? } from the host, or ?source= for a browser preview
+  // Host mode (the Windows program): the program makes the connection and passes events here as web messages.
+  // Browser mode (development only, ?source=...): the page connects itself. The token never enters the page.
+  hostMode: window.ALERT_BOX_HOST === true,
+  config: null,          // { baseUrl } in browser mode only
   list: [],              // alerts in arrival order, folded by key
   lastId: 0,             // newest alert id seen (for Last-Event-ID and to skip replays)
   hidden: new Set(),
@@ -28,13 +31,12 @@ const state = {
   lastDataAt: null,
   attempt: 0,
   lostSince: null,
+  reason: null,          // host mode: why the link is down, in plain words
   indicators: null       // latest snapshot from the source, or null before the first one
 };
 
 function authHeaders(extra = {}) {
-  const headers = { ...extra };
-  if (state.config?.token) headers.authorization = `Bearer ${state.config.token}`;
-  return headers;
+  return { ...extra };
 }
 
 function formatTime(ms) {
@@ -45,13 +47,14 @@ function render() {
   const status = $("status");
   let stateName = "lost";
   let label = "No source set";
-  if (state.config) {
+  if (state.config || state.hostMode) {
     stateName = connectionState({ connected: state.connected, lastDataAt: state.lastDataAt });
     if (stateName === "ok") label = "Connected";
     if (stateName === "connecting") label = "Connecting…";
     if (stateName === "lost") {
       const since = state.lostSince ? ` since ${formatTime(state.lostSince)}` : "";
-      label = `No connection to the source${since}. Retrying.`;
+      const why = state.reason ? ` Reason: ${state.reason}.` : "";
+      label = `No connection to the source${since}.${why} Retrying.`;
     }
   }
   status.dataset.state = stateName;
@@ -133,6 +136,11 @@ function renderTypes() {
 }
 
 async function confirmReceipt(id) {
+  if (state.hostMode) {
+    // The program sends the receipt to the source. Only the id comes here.
+    window.chrome?.webview?.postMessage({ type: "receipt", id });
+    return;
+  }
   try {
     await fetch(receiptUrl(state.config.baseUrl, id), { method: "POST", headers: authHeaders(), keepalive: true });
   } catch {
@@ -163,6 +171,34 @@ function renderIndicators() {
       return chip;
     })
   );
+}
+
+/** Host mode: messages from the program. Status sets the link state; sse frames are handled like parsed events. */
+function onHostMessage(msg) {
+  if (!msg || typeof msg !== "object") return;
+  if (msg.type === "status") {
+    state.connected = msg.state === "connected";
+    state.reason = msg.state === "lost" ? (msg.reason ?? null) : null;
+    if (state.connected) {
+      state.lostSince = null;
+      state.lastDataAt = Date.now();
+    } else if (msg.state === "lost") {
+      state.lostSince ??= Date.now();
+    }
+    render();
+    return;
+  }
+  if (msg.type === "sse") {
+    state.lastDataAt = Date.now();
+    state.connected = true;
+    state.lostSince = null;
+    state.reason = null;
+    if (msg.event === "comment") {
+      render();
+      return;
+    }
+    handleEvent({ type: msg.event, data: msg.data, id: msg.id == null ? null : String(msg.id) });
+  }
 }
 
 function handleEvent(event) {
@@ -227,7 +263,6 @@ async function connectLoop() {
 }
 
 async function loadConfig() {
-  if (window.ALERT_BOX_CONFIG) return window.ALERT_BOX_CONFIG;
   const source = new URLSearchParams(location.search).get("source");
   return source ? { baseUrl: source } : null;
 }
@@ -255,6 +290,14 @@ function wireControls() {
 
 async function main() {
   wireControls();
+  if (state.hostMode) {
+    window.chrome.webview.addEventListener("message", (event) => onHostMessage(event.data));
+    state.config = { host: true };
+    render();
+    setInterval(render, 5_000);
+    window.chrome.webview.postMessage({ type: "ready" });
+    return;
+  }
   state.config = await loadConfig();
   render();
   // Keeps the "lost" state current while the stream is quiet.
