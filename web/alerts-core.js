@@ -108,3 +108,39 @@ export function receiptUrl(baseUrl, id) {
 export function streamUrl(baseUrl) {
   return `${baseUrl.replace(/\/+$/, "")}/api/v1/screen/alerts/stream`;
 }
+
+export const INDICATOR_STATES = ["ok", "problem", "off", "unknown"];
+
+/**
+ * Reads an indicator snapshot from the source. Anything unexpected becomes "unknown" for that item,
+ * so a bad or missing value never shows as "ok".
+ */
+export function readIndicators(raw) {
+  const list = Array.isArray(raw?.indicators) ? raw.indicators : [];
+  const gateway = raw?.gateway === "ok" ? "ok" : "unknown";
+  return {
+    at: Number.isFinite(raw?.at) ? raw.at : Date.now(),
+    gateway,
+    indicators: list
+      .filter((i) => i && typeof i.id === "string")
+      .map((i) => ({
+        id: i.id,
+        label: String(i.label ?? i.id),
+        state: gateway === "ok" && INDICATOR_STATES.includes(i.state) ? i.state : "unknown"
+      }))
+  };
+}
+
+/** Symbol and words for one indicator state. Colour is never the only signal. */
+export function indicatorLook(state) {
+  switch (state) {
+    case "ok":
+      return { symbol: "✓", word: "ok" };
+    case "problem":
+      return { symbol: "✕", word: "problem" };
+    case "off":
+      return { symbol: "–", word: "off" };
+    default:
+      return { symbol: "?", word: "unknown" };
+  }
+}

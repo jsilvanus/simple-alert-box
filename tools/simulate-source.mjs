@@ -44,6 +44,28 @@ setInterval(() => {
   publish(next);
 }, 4000).unref();
 
+// Indicator snapshot, as the source would send it: ATEM and sound system off (AV rack off), cam2 frozen,
+// captions and YouTube ok. Sent on every stream connect and every 20 s.
+function indicatorSnapshot() {
+  return {
+    at: Date.now(),
+    gateway: "ok",
+    indicators: [
+      { id: "atem", label: "ATEM", state: "off" },
+      { id: "encoder", label: "Encoder", state: "off" },
+      { id: "soundweb", label: "Sound system", state: "off" },
+      { id: "cam1", label: "Camera 1", state: "ok" },
+      { id: "cam2", label: "Camera 2", state: "problem" },
+      { id: "captions", label: "Captions (voice, auditor)", state: "ok" },
+      { id: "youtube", label: "YouTube", state: "unknown" }
+    ]
+  };
+}
+setInterval(() => {
+  const frame = `event: indicators\ndata: ${JSON.stringify(indicatorSnapshot())}\n\n`;
+  for (const res of clients) res.write(frame);
+}, 20_000).unref();
+
 createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (req.method === "OPTIONS") return res.writeHead(204, CORS).end();
@@ -51,6 +73,7 @@ createServer((req, res) => {
     const last = Number.parseInt(String(req.headers["last-event-id"] ?? "0"), 10) || 0;
     res.writeHead(200, { ...CORS, "content-type": "text/event-stream", "cache-control": "no-cache" });
     for (const alert of buffer) if (alert.id > last) res.write(`id: ${alert.id}\nevent: alert\ndata: ${JSON.stringify(alert)}\n\n`);
+    res.write(`event: indicators\ndata: ${JSON.stringify(indicatorSnapshot())}\n\n`);
     clients.add(res);
     const heartbeat = setInterval(() => res.write(": keep-alive\n\n"), 15_000);
     heartbeat.unref();

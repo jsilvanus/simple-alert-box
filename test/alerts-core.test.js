@@ -11,6 +11,8 @@ import {
   sourcesOf,
   streamUrl,
   visibleAlerts,
+  readIndicators,
+  indicatorLook,
   FADE_AFTER_MS
 } from "../web/alerts-core.js";
 
@@ -96,4 +98,17 @@ test("reconnectDelay: doubles from 2 s and stops at 60 s", () => {
 test("URLs: trailing slashes in the base are removed; ids are encoded", () => {
   assert.equal(streamUrl("https://alerts.example.invalid/"), "https://alerts.example.invalid/api/v1/screen/alerts/stream");
   assert.equal(receiptUrl("https://alerts.example.invalid", 7), "https://alerts.example.invalid/api/v1/screen/alerts/7/received");
+});
+
+test("readIndicators: bad states become unknown, a gateway that did not answer makes all unknown", () => {
+  const ok = readIndicators({ at: 5, gateway: "ok", indicators: [{ id: "atem", label: "ATEM", state: "off" }, { id: "x", label: "X", state: "green" }] });
+  assert.deepEqual(ok.indicators.map((i) => i.state), ["off", "unknown"]);
+  const down = readIndicators({ at: 5, gateway: "unknown", indicators: [{ id: "atem", label: "ATEM", state: "ok" }] });
+  assert.equal(down.indicators[0].state, "unknown");
+  assert.deepEqual(readIndicators({}).indicators, []);
+});
+
+test("indicatorLook: a word and a symbol for every state, not colour alone", () => {
+  assert.deepEqual(indicatorLook("problem"), { symbol: "✕", word: "problem" });
+  assert.equal(indicatorLook("nonsense").word, "unknown");
 });

@@ -5,7 +5,9 @@ import {
   connectionState,
   isFaded,
   parseSse,
+  indicatorLook,
   readAlert,
+  readIndicators,
   reconnectDelay,
   receiptUrl,
   sourcesOf,
@@ -25,7 +27,8 @@ const state = {
   connected: false,
   lastDataAt: null,
   attempt: 0,
-  lostSince: null
+  lostSince: null,
+  indicators: null       // latest snapshot from the source, or null before the first one
 };
 
 function authHeaders(extra = {}) {
@@ -63,6 +66,7 @@ function render() {
   list.replaceChildren(...rows.map(renderRow));
   $("empty").hidden = rows.length > 0;
   renderTypes();
+  renderIndicators();
 }
 
 function renderRow(row) {
@@ -136,7 +140,41 @@ async function confirmReceipt(id) {
   }
 }
 
+function renderIndicators() {
+  const row = $("indicators");
+  const snap = state.indicators;
+  if (!snap) {
+    row.replaceChildren(Object.assign(document.createElement("span"), { className: "muted", textContent: "Connections: waiting for the source" }));
+    return;
+  }
+  const items = snap.gateway === "ok" ? snap.indicators : readIndicators({ ...snap, gateway: "unknown" }).indicators;
+  row.replaceChildren(
+    ...items.map((item) => {
+      const look = indicatorLook(item.state);
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.dataset.state = item.state;
+      chip.setAttribute("aria-label", `${item.label}: ${look.word}`);
+      chip.textContent = `${look.symbol} ${item.label}`;
+      const word = document.createElement("span");
+      word.className = "chip-word";
+      word.textContent = look.word;
+      chip.append(word);
+      return chip;
+    })
+  );
+}
+
 function handleEvent(event) {
+  if (event.type === "indicators" && event.data) {
+    try {
+      state.indicators = readIndicators(JSON.parse(event.data));
+      renderIndicators();
+    } catch {
+      // A malformed snapshot is ignored; the last valid one stays until the next.
+    }
+    return;
+  }
   if (event.type !== "alert" || !event.data) return;
   let alert;
   try {
