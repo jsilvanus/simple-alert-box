@@ -12,6 +12,8 @@ import {
   streamUrl,
   visibleAlerts,
   readIndicators,
+  readBroadcast,
+  broadcastLine,
   indicatorLook,
   FADE_AFTER_MS
 } from "../web/alerts-core.js";
@@ -111,4 +113,48 @@ test("readIndicators: bad states become unknown, a gateway that did not answer m
 test("indicatorLook: a word and a symbol for every state, not colour alone", () => {
   assert.deepEqual(indicatorLook("problem"), { symbol: "✕", word: "problem" });
   assert.equal(indicatorLook("nonsense").word, "unknown");
+});
+
+test("indicatorLook: waiting is grey, a plain word, and never a problem", () => {
+  assert.deepEqual(indicatorLook("waiting"), { symbol: "·", word: "waiting" });
+});
+
+test("readIndicators: waiting is kept, an unknown word is still unknown", () => {
+  const snap = readIndicators({ at: 5, gateway: "ok", indicators: [{ id: "captions", label: "C", state: "waiting" }, { id: "y", label: "Y", state: "sideways" }] });
+  assert.deepEqual(snap.indicators.map((i) => i.state), ["waiting", "unknown"]);
+});
+
+test("readBroadcast: bad or missing values read as unknown, never ready", () => {
+  assert.equal(readBroadcast(undefined).state, "unknown");
+  assert.equal(readBroadcast({ state: "ready-ish" }).state, "unknown");
+  const b = readBroadcast({ state: "ready", title: "t".repeat(300), encoder: "on fire", missing: [3, "x"] });
+  assert.equal(b.state, "ready");
+  assert.equal(b.title.length, 200);
+  assert.equal(b.encoder, "unknown");
+  assert.deepEqual(b.missing, ["x"]);
+});
+
+test("readIndicators: the broadcast line is unknown when the gateway did not answer", () => {
+  const down = readIndicators({ at: 5, gateway: "unknown", broadcast: { state: "ready", title: "x" } });
+  assert.equal(down.broadcast.state, "unknown");
+});
+
+test("broadcastLine: each state in plain words, the encoder as a separate note", () => {
+  const base = { id: "b1", title: "Messu", startsAt: "2026-12-24T18:00:00.000Z", missing: [], encoder: "not_sending" };
+  assert.equal(broadcastLine({ state: "none" }).text, "No broadcast selected.");
+  const notReady = broadcastLine({ ...base, state: "not_ready", missing: ["no stream bound yet"] });
+  assert.equal(notReady.state, "not_ready");
+  assert.match(notReady.text, /Selected, not ready\. Missing: no stream bound yet\./);
+  assert.match(notReady.text, /Encoder not sending yet\./);
+  const ready = broadcastLine({ ...base, state: "ready", encoder: "sending" });
+  assert.match(ready.text, /^Messu, 24\/12 20:00\. Ready to go\. Encoder sending\./);
+  assert.equal(broadcastLine({ ...base, state: "live" }).text, "Messu, 24/12 20:00. Live.");
+  assert.equal(broadcastLine({ ...base, state: "ended" }).state, "ended");
+  assert.equal(broadcastLine({ ...base, state: "ended" }).text, "Messu, 24/12 20:00. Ended.");
+  assert.equal(broadcastLine({ state: "unknown" }).text, "Broadcast: unknown.");
+  assert.equal(broadcastLine(undefined).state, "unknown");
+});
+
+test("broadcastLine: an ended broadcast never reads as ready", () => {
+  assert.notEqual(broadcastLine({ state: "ended", title: "x", encoder: "sending" }).state, "ready");
 });

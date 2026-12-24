@@ -8,6 +8,7 @@ import {
   indicatorLook,
   readAlert,
   readIndicators,
+  broadcastLine,
   reconnectDelay,
   receiptUrl,
   sourcesOf,
@@ -148,8 +149,17 @@ async function confirmReceipt(id) {
   }
 }
 
+function renderBroadcast() {
+  const line = $("broadcast");
+  const snap = state.indicators;
+  const look = broadcastLine(snap?.broadcast ?? null);
+  line.dataset.state = look.state;
+  line.textContent = snap ? look.text : "Broadcast: waiting for the source";
+}
+
 function renderIndicators() {
   const row = $("indicators");
+  renderBroadcast();
   const snap = state.indicators;
   if (!snap) {
     row.replaceChildren(Object.assign(document.createElement("span"), { className: "muted", textContent: "Connections: waiting for the source" }));
