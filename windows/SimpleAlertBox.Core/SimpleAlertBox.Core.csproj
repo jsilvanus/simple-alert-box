@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The connection code of the Windows program, without any window: it talks to the alert source, parses the
+    event stream and confirms receipts. Kept separate so that the Windows test job can run it against a simulated source.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SimpleAlertBox.Core</RootNamespace>
+    <AssemblyName>SimpleAlertBox.Core</AssemblyName>
+  </PropertyGroup>
+
+</Project>

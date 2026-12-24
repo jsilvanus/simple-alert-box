@@ -18,6 +18,16 @@ jobs:
           node-version: 22
       - run: npm test
 
+  windows-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      # Runs the real connection code (SourceConnection) against a simulated SSE source on this machine.
+      - run: dotnet test windows/SimpleAlertBox.Tests/SimpleAlertBox.Tests.csproj -c Release
+
   windows-build:
     runs-on: windows-latest
     steps:
