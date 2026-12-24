@@ -56,9 +56,17 @@ function indicatorSnapshot() {
       { id: "soundweb", label: "Sound system", state: "off" },
       { id: "cam1", label: "Camera 1", state: "ok" },
       { id: "cam2", label: "Camera 2", state: "problem" },
-      { id: "captions", label: "Captions (voice, auditor)", state: "ok" },
-      { id: "youtube", label: "YouTube", state: "unknown" }
-    ]
+      { id: "captions", label: "Captions (voice, auditor)", state: "waiting" },
+      { id: "youtube", label: "YouTube", state: "ok" }
+    ],
+    broadcast: {
+      state: "not_ready",
+      id: "sim-broadcast",
+      title: "Jouluyön messu (simulated)",
+      startsAt: "2026-12-24T20:00:00.000Z",
+      missing: ["no stream bound yet"],
+      encoder: "not_sending"
+    }
   };
 }
 setInterval(() => {

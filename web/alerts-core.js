@@ -109,7 +109,64 @@ export function streamUrl(baseUrl) {
   return `${baseUrl.replace(/\/+$/, "")}/api/v1/screen/alerts/stream`;
 }
 
-export const INDICATOR_STATES = ["ok", "problem", "off", "unknown"];
+export const INDICATOR_STATES = ["ok", "problem", "off", "waiting", "unknown"];
+export const BROADCAST_STATES = ["none", "not_ready", "ready", "live", "ended", "unknown"];
+export const ENCODER_STATES = ["sending", "not_sending", "unknown"];
+
+/**
+ * Reads the selected broadcast line from the source. Anything unexpected becomes "unknown"; never "ready".
+ */
+export function readBroadcast(raw) {
+  const unknown = { state: "unknown", id: null, title: null, startsAt: null, missing: [], encoder: "unknown" };
+  if (!raw || typeof raw !== "object") return unknown;
+  if (!BROADCAST_STATES.includes(raw.state)) return unknown;
+  const text = (v, max) => (typeof v === "string" && v.length > 0 ? v.slice(0, max) : null);
+  const missing = Array.isArray(raw.missing)
+    ? raw.missing.filter((m) => typeof m === "string").slice(0, 5).map((m) => m.slice(0, 100))
+    : [];
+  return {
+    state: raw.state,
+    id: text(raw.id, 100),
+    title: text(raw.title, 200),
+    startsAt: text(raw.startsAt, 40),
+    missing,
+    encoder: ENCODER_STATES.includes(raw.encoder) ? raw.encoder : "unknown"
+  };
+}
+
+/** The start time in Helsinki time, for example "24/12, 20:00". Empty when unknown. */
+export function formatStart(iso) {
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Helsinki", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(at).replace(", ", " ");
+}
+
+/**
+ * The broadcast in plain words: what is selected and whether it is ready to go. The encoder is a separate
+ * note, never a fault: it usually starts sending just before the start.
+ */
+export function broadcastLine(b) {
+  const when = formatStart(b?.startsAt);
+  const name = b?.title ? (when ? `${b.title}, ${when}` : b.title) : when;
+  const encoder = b?.encoder === "sending" ? "Encoder sending." : b?.encoder === "not_sending" ? "Encoder not sending yet." : "Encoder: unknown.";
+  switch (b?.state) {
+    case "none":
+      return { state: "none", text: "No broadcast selected." };
+    case "not_ready": {
+      const missing = b.missing?.length ? ` Missing: ${b.missing.join("; ")}.` : "";
+      return { state: "not_ready", text: `${name ? name + ". " : ""}Selected, not ready.${missing} ${encoder}` };
+    }
+    case "ready":
+      return { state: "ready", text: `${name ? name + ". " : ""}Ready to go. ${encoder}` };
+    case "live":
+      return { state: "live", text: `${name ? name + ". " : ""}Live.` };
+    case "ended":
+      return { state: "ended", text: `${name ? name + ". " : ""}Ended.` };
+    default:
+      return { state: "unknown", text: "Broadcast: unknown." };
+  }
+}
 
 /**
  * Reads an indicator snapshot from the source. Anything unexpected becomes "unknown" for that item,
@@ -121,6 +178,7 @@ export function readIndicators(raw) {
   return {
     at: Number.isFinite(raw?.at) ? raw.at : Date.now(),
     gateway,
+    broadcast: gateway === "ok" ? readBroadcast(raw?.broadcast) : readBroadcast(null),
     indicators: list
       .filter((i) => i && typeof i.id === "string")
       .map((i) => ({
@@ -140,6 +198,8 @@ export function indicatorLook(state) {
       return { symbol: "✕", word: "problem" };
     case "off":
       return { symbol: "–", word: "off" };
+    case "waiting":
+      return { symbol: "·", word: "waiting" };
     default:
       return { symbol: "?", word: "unknown" };
   }
