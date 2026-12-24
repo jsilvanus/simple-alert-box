@@ -160,9 +160,15 @@ internal sealed class AlertBoxForm : Form
                 case "ready":
                     // The page (re)loaded: send it the current state, then the events it may have missed.
                     pageReady = true;
+                    // The button is shown only when a picontrol address is set; the address itself never goes to the page.
+                    Send(PageMessage("capabilities", ("picontrol", PicontrolLink.TryParse(settings.PicontrolUrl, out _))));
                     Send(statusMessage);
                     foreach (var message in alertMessages) Send(message);
                     if (indicatorsMessage is not null) Send(indicatorsMessage);
+                    break;
+                case "open-picontrol":
+                    // The program opens the saved address itself. The page only says the button was pressed.
+                    OpenPicontrol();
                     break;
                 case "receipt":
                     if (root.TryGetProperty("id", out var id) && id.TryGetInt64(out var alertId) && alertId > 0)
@@ -176,6 +182,19 @@ internal sealed class AlertBoxForm : Form
         catch (JsonException)
         {
             // A message that is not JSON is ignored.
+        }
+    }
+
+    private void OpenPicontrol()
+    {
+        if (!PicontrolLink.TryParse(settings.PicontrolUrl, out var uri) || uri is null) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // No browser could be started; the box keeps showing the list.
         }
     }
 

@@ -39,6 +39,7 @@ SimpleAlertBox.exe --autostart on
 - The token is the box's own **screen token** (pinotify's `PINOTIFY_SCREEN_TOKEN`). It is accepted only by the list, stream and receipt routes of the screen channel, so a leaked copy cannot send alerts or change anything else.
 - The token is stored with Windows protection (DPAPI, the current Windows user) in `%APPDATA%\SimpleAlertBox\token.bin`. It is never in the repository, the release or the command line history if you use the pipe above.
 - `--autostart on` starts the box when that user signs in. `off` removes it.
+- `--set-picontrol-url <url>` sets the address of the "Open picontrol" button, which opens it in the default browser. Only plain `http` or `https` addresses without user name or password are accepted (also checked again when the button is pressed). Without it, the button is hidden. `--clear-picontrol-url` hides it again. The page only says that the button was pressed; the program opens the address.
 - `--set-connect-address <ip>` connects to that IP address while the name in the source address is still used for the certificate check. Use it when the PC cannot resolve the source's name. `--clear-connect-address` removes it.
 - The program makes the connection itself (stream, reconnects, receipts). The page never sees the token; it only gets events and status from the program. If the link is down, the box says why: name not found, no answer, certificate problem, token refused (401/403), or other.
 
