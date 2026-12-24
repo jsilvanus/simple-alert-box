@@ -1,0 +1,26 @@
+# Release build. Runs only by hand (workflow_dispatch) until the release is approved: it builds the file
+# and uploads it as a workflow artifact. Publishing a GitHub Release is a separate, later step.
+name: release-build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet publish windows/SimpleAlertBox.csproj -c Release -r win-x64 -o out
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path out/* -DestinationPath SimpleAlertBox-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleAlertBox-win-x64
+          path: SimpleAlertBox-win-x64.zip
