@@ -15,9 +15,11 @@
     <RootNamespace>SimpleAlertBox</RootNamespace>
     <Version>0.1.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <SelfContained>false</SelfContained>
+    <!-- Self-contained: the .NET runtime is inside the build, so no .NET install and no administrator are needed. -->
+    <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <WebView2UseOfficialNativeLoader>false</WebView2UseOfficialNativeLoader>
   </PropertyGroup>

@@ -35,8 +35,8 @@ SimpleAlertBox.exe --autostart on
 ```
 
 - The source address goes to `%APPDATA%\SimpleAlertBox\settings.json`. See `windows/settings.example.json` for the shape.
+- The token is the box's own **screen token** (pinotify's `PINOTIFY_SCREEN_TOKEN`). It is accepted only by the list, stream and receipt routes of the screen channel, so a leaked copy cannot send alerts or change anything else.
 - The token is stored with Windows protection (DPAPI, the current Windows user) in `%APPDATA%\SimpleAlertBox\token.bin`. It is never in the repository, the release or the command line history if you use the pipe above.
-- Use a token with the view level only. The box reads the stream and sends receipts; it never needs to publish.
 - `--autostart on` starts the box when that user signs in. `off` removes it.
 
 Run the box with `SimpleAlertBox.exe`. Only one copy runs at a time.
@@ -51,6 +51,8 @@ The box shows what the source sends. When the source is down, the box says so; i
 npm test                                             # the logic, on any machine with Node 22
 dotnet publish windows/SimpleAlertBox.csproj -c Release -r win-x64 -o out
 ```
+
+The Windows build is self-contained (the .NET runtime is inside the file), so no .NET install and no administrator are needed on the PC. The WebView2 Runtime is still needed; Windows 11 has it.
 
 The `ci` workflow runs the tests and a Windows build on each pull request. The `release-build` workflow builds a zip only when it is started by hand; publishing a GitHub Release is a separate step.
 
