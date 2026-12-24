@@ -186,6 +186,10 @@ function renderIndicators() {
 /** Host mode: messages from the program. Status sets the link state; sse frames are handled like parsed events. */
 function onHostMessage(msg) {
   if (!msg || typeof msg !== "object") return;
+  if (msg.type === "capabilities") {
+    $("open-picontrol").hidden = msg.picontrol !== true;
+    return;
+  }
   if (msg.type === "status") {
     state.connected = msg.state === "connected";
     state.reason = msg.state === "lost" ? (msg.reason ?? null) : null;
@@ -278,6 +282,10 @@ async function loadConfig() {
 }
 
 function wireControls() {
+  $("open-picontrol").addEventListener("click", () => {
+    // Only the press goes to the program; it opens the saved address itself.
+    window.chrome?.webview?.postMessage({ type: "open-picontrol" });
+  });
   $("toggle-filters").addEventListener("click", (event) => {
     const panel = $("filters");
     panel.hidden = !panel.hidden;

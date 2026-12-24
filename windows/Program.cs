@@ -4,6 +4,8 @@
 //   SimpleAlertBox.exe --set-source <base-url>         store the alert source address (no token)
 //   SimpleAlertBox.exe --set-connect-address <ip>      connect to this IP; the name, TLS and certificate check stay the same
 //   SimpleAlertBox.exe --clear-connect-address         connect by name again
+//   SimpleAlertBox.exe --set-picontrol-url <url>       the address the "Open picontrol" button opens (http or https only)
+//   SimpleAlertBox.exe --clear-picontrol-url           hide the button
 //   SimpleAlertBox.exe --set-token                     read the screen token from standard input, store it protected
 //   SimpleAlertBox.exe --autostart on|off              start the box at login (current user only)
 //
@@ -85,6 +87,22 @@ internal static class Program
                 Console.WriteLine("Connect address cleared.");
                 return 0;
 
+            case "--set-picontrol-url" when args.Length == 2:
+                var picontrol = PicontrolLink.Normalize(args[1]);
+                if (picontrol is null)
+                {
+                    Console.Error.WriteLine("The picontrol address must be a plain http or https address, without user name or password.");
+                    return 2;
+                }
+                SaveSettings(LoadSettings() with { PicontrolUrl = picontrol });
+                Console.WriteLine("Picontrol address saved. The button shows the next time the box starts.");
+                return 0;
+
+            case "--clear-picontrol-url" when args.Length == 1:
+                SaveSettings(LoadSettings() with { PicontrolUrl = null });
+                Console.WriteLine("Picontrol address cleared. The button is hidden the next time the box starts.");
+                return 0;
+
             case "--set-token" when args.Length == 1:
                 // Read from standard input so the token does not end up in the command line or shell history.
                 var token = Console.In.ReadLine()?.Trim() ?? "";
@@ -115,7 +133,7 @@ internal static class Program
                 return 0;
 
             default:
-                Console.Error.WriteLine("Usage: SimpleAlertBox.exe [--set-source <url> | --set-connect-address <ip> | --clear-connect-address | --set-token | --autostart on|off]");
+                Console.Error.WriteLine("Usage: SimpleAlertBox.exe [--set-source <url> | --set-connect-address <ip> | --clear-connect-address | --set-picontrol-url <url> | --clear-picontrol-url | --set-token | --autostart on|off]");
                 return 2;
         }
     }
@@ -150,5 +168,5 @@ internal static class Program
         }
     }
 
-    internal sealed record Settings(string? BaseUrl, string? ConnectAddress);
+    internal sealed record Settings(string? BaseUrl, string? ConnectAddress, string? PicontrolUrl = null);
 }
